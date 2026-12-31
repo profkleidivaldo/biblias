@@ -3,7 +3,7 @@
    Os textos das versões (pasta data/) são guardados pela página no Cache Storage
    (cache "biblia-versoes-v2"), que este arquivo não toca. */
 
-const SHELL = "biblia-shell-v3";
+const SHELL = "biblia-shell-v4";
 const ASSETS = [
   "./",
   "./index.html",

@@ -163,7 +163,15 @@ button{border:0;color:inherit}
 .selection-tool .sel-preview{flex:1;min-width:0;font-size:12px;color:#c7ccd1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
 .selection-tool button{background:rgba(255,255,255,.12);color:#fff;padding:10px 14px;border-radius:9px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap}
 .selection-tool button:hover{background:rgba(255,255,255,.22)}
-.selection-tool #selToggleBtn{background:var(--accent)}
+.selection-tool #selShareBtn{background:var(--accent)}
+.selection-tool .sel-preview{max-width:none}
+#shareCanvas{display:block;width:auto;max-width:100%;max-height:46vh;margin:0 auto;border-radius:12px}
+.share-bgs{display:flex;gap:8px;overflow-x:auto;padding:12px 2px}
+.share-bgs button{flex:0 0 auto;width:44px;height:44px;border-radius:12px;cursor:pointer;border:3px solid transparent}
+.share-bgs button.active{border-color:var(--ink)}
+.share-bgs .add-img{width:auto;padding:0 12px;background:var(--soft);color:var(--soft-ink);font-size:13px;font-weight:700}
+.share-actions{display:flex;gap:6px}
+.share-actions .action{flex:1}
 .reader-menu{position:fixed;inset:0;background:rgba(10,18,25,.48);z-index:110;display:none}
 .reader-menu.show{display:block}
 .menu-panel{position:absolute;right:0;top:0;height:100%;width:min(330px,88%);background:var(--surface);color:var(--ink);padding:18px;box-shadow:-8px 0 30px rgba(0,0,0,.15);overflow:auto}
@@ -299,7 +307,7 @@ button{border:0;color:inherit}
         <label class="read-toggle"><input type="checkbox" class="read-check" aria-label="Marcar capítulo como lido"><span class="box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><span>Lido</span></label>
         <button class="action" id="nextChapterBottom" type="button">Próximo →</button>
       </div>
-      <div class="note">Troque a versão no botão do topo. Cada versão é baixada uma única vez e depois funciona sem internet. Toque no número de um versículo para compará-lo entre as versões. Selecione um trecho de texto normalmente (com o dedo ou o mouse) — pode ser dentro de um versículo ou cruzando vários — e, quando aparecer a barra na parte de baixo da tela, toque em "Destacar" para marcá-lo. Para remover um destaque, toque diretamente sobre o trecho já marcado. Isso não interfere no menu de seleção do navegador (copiar, buscar, etc). Os destaques, o progresso de leitura, o tema e o tamanho da letra ficam salvos só neste aparelho, e cada pessoa acompanha o próprio progresso.</div>
+      <div class="note">Troque a versão no botão do topo. Cada versão é baixada uma única vez e depois funciona sem internet. Toque no número de um versículo para compará-lo entre as versões. Selecione um trecho com o dedo ou o mouse e ele é grifado na hora; aparece então o botão “Compartilhar”. Para remover um grifo, toque sobre ele. Os destaques, o progresso de leitura, o tema e o tamanho da letra ficam salvos só neste aparelho, e cada pessoa acompanha o próprio progresso.</div>
     </div>
   </section>
 </main>
@@ -335,10 +343,28 @@ button{border:0;color:inherit}
   </div>
 </div>
 
-<div id="selectionTool" class="selection-tool" role="toolbar" aria-label="Ações de destaque">
-  <span class="sel-preview" id="selPreview"></span>
-  <button type="button" id="selCancelBtn">Cancelar</button>
-  <button type="button" id="selToggleBtn">Destacar</button>
+<div id="selectionTool" class="selection-tool" role="toolbar" aria-label="Versículo grifado">
+  <span class="sel-preview" id="selPreview" aria-live="polite"></span>
+  <button type="button" id="selShareBtn">Compartilhar</button>
+  <button type="button" id="selCloseBtn" aria-label="Fechar">×</button>
+</div>
+
+<div id="shareSheet" class="compare-sheet">
+  <div class="compare-panel">
+    <div class="compare-head">
+      <h3>Compartilhar</h3>
+      <button class="compare-close" id="shareClose" type="button" aria-label="Fechar">×</button>
+    </div>
+    <canvas id="shareCanvas" width="1080" height="1350" role="img" aria-label="Prévia da imagem"></canvas>
+    <div class="share-bgs" id="shareBgs"></div>
+    <input id="shareFile" type="file" accept="image/*" hidden>
+    <div class="share-actions">
+      <button type="button" class="action primary" id="shareSend">Compartilhar imagem</button>
+      <button type="button" class="action" id="shareDownload">Baixar</button>
+      <button type="button" class="action" id="shareCopy">Copiar texto</button>
+    </div>
+    <div class="note" id="shareStatus" aria-live="polite"></div>
+  </div>
 </div>
 
 <script>
@@ -482,6 +508,7 @@ function updateReadToggle(){
 }
 
 function showView(id){
+  hideSelectionTool();clearTimeout(selectionTimer);
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
   $(id).classList.add("active");
   if(id==="booksView"){renderBooks($("searchInput").value);renderProgress();}
@@ -523,7 +550,7 @@ function openChapters(index){
 function openChapter(chapter){
   selectedChapter=chapter;
   $("readerTitle").textContent=`${selectedBook[1]} ${chapter}`;
-  $("readerMeta").textContent="Texto bíblico • selecione um trecho para destacar ou remover o destaque";
+  $("readerMeta").textContent="Texto bíblico • selecione um trecho para grifar";
   verses.innerHTML='<div class="loading">Carregando o texto bíblico…</div>';
   updateNav();
   showView("readerView");
@@ -680,7 +707,8 @@ async function openCompare(verseNo){
     else if(state==="pending")body=`<button type="button" class="cmp-load" data-id="${v.id}">Baixar ${v.short} e comparar</button>`;
     else body="<p>Não foi possível carregar esta versão (sem conexão).</p>";
     return `<div class="cmp-item${v.id===currentVersion?" current":""}"><div class="cmp-top"><strong>${v.short}</strong><span>${escapeHtml(v.name)}</span></div>${body}</div>`;
-  }).join("");
+  }).join("")+`<button type="button" class="action primary" id="cmpShare" style="width:100%">Compartilhar este versículo (${getVersion(currentVersion).short})</button>`;
+  $("cmpShare").addEventListener("click",()=>{closeCompare();openShare([verseNo]);});
   $("compareBody").querySelectorAll(".cmp-load").forEach(btn=>btn.addEventListener("click",async()=>{
     btn.disabled=true;btn.textContent="Baixando…";
     try{await loadVersion(btn.dataset.id);}catch{btn.textContent="Sem conexão";return;}
@@ -689,31 +717,40 @@ async function openCompare(verseNo){
 }
 function closeCompare(){compareState=null;$("compareSheet").classList.remove("show");}
 
+// Grifa intervalos [início,fim) do texto de um versículo, unindo os que se sobrepõem.
+function verseText(el){return [...el.childNodes].filter(n=>n.nodeName!=="B").map(n=>n.textContent).join("");}
+function markedRanges(el){
+  const out=[];let pos=0;
+  el.childNodes.forEach(n=>{
+    if(n.nodeName==="B")return;
+    const len=n.textContent.length;
+    if(n.nodeName==="MARK")out.push([pos,pos+len]);
+    pos+=len;
+  });
+  return out;
+}
+function paintVerse(el,ranges){
+  const text=verseText(el),num=el.querySelector(":scope > b"),merged=[];
+  ranges.filter(r=>r[1]>r[0]).sort((a,b)=>a[0]-b[0]).forEach(([a,b])=>{
+    const last=merged[merged.length-1];
+    if(last&&a<=last[1])last[1]=Math.max(last[1],b);else merged.push([a,b]);
+  });
+  const nodes=[num];let pos=0;
+  merged.forEach(([a,b])=>{
+    nodes.push(document.createTextNode(text.slice(pos,a)));
+    const m=document.createElement("mark");m.className="highlight";m.textContent=text.slice(a,b);
+    nodes.push(m);pos=b;
+  });
+  nodes.push(document.createTextNode(text.slice(pos)));
+  el.replaceChildren(...nodes);
+}
 function applyMarks(list){
   list.forEach(mark=>{
     const el=verses.querySelector(`.verse[data-verse="${CSS.escape(String(mark.verse))}"]`);
     if(!el||!mark.text)return;
-    highlightTextInElement(el,mark.text,false);
+    const i=verseText(el).indexOf(mark.text);
+    if(i>=0)paintVerse(el,[...markedRanges(el),[i,i+mark.text.length]]);
   });
-}
-
-function highlightTextInElement(el,text,selectAfter){
-  const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
-  let node;
-  while(node=walker.nextNode()){
-    const index=node.nodeValue.indexOf(text);
-    if(index<0)continue;
-    const range=document.createRange();
-    range.setStart(node,index);range.setEnd(node,index+text.length);
-    const mark=document.createElement("mark");
-    mark.className="highlight";
-    range.surroundContents(mark);
-    if(selectAfter){
-      const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);
-    }
-    return true;
-  }
-  return false;
 }
 
 function storeCurrentMarks(){
@@ -783,9 +820,9 @@ function highlightQuery(text,q){const terms=q.split(/\s+/).filter(Boolean).map(x
 
 /* ---------- Seleção e destaque de texto (compatível com o menu nativo do navegador/celular) ---------- */
 
-const selectionTool=$("selectionTool"), selToggleBtn=$("selToggleBtn"), selCancelBtn=$("selCancelBtn"), selPreview=$("selPreview");
-let selectionTimer=null;
-let pendingSubRanges=null; // [{verseEl, subRange}, ...]
+const selectionTool=$("selectionTool"), selPreview=$("selPreview");
+let selectionTimer=null, pointerDown=false;
+let shareVerses=null; // versículos da última seleção
 
 function getVerseElements(){
   return [...verses.querySelectorAll(".verse")];
@@ -844,114 +881,62 @@ function computePendingSubRanges(range){
 
 function hideSelectionTool(){
   selectionTool.classList.remove("show");
-  pendingSubRanges=null;
 }
 
-// Só avalia a seleção depois que o usuário parou de mexer (evita reagir
-// no meio do arraste das alças de seleção no celular).
+// Posição (em caracteres do texto, sem o número) de um ponto da seleção.
+function textOffset(el,node,offset){
+  const r=document.createRange();
+  r.setStart(el,el.querySelector(":scope > b")?1:0);
+  r.setEnd(node,offset);
+  return r.toString().length;
+}
+
+// Só age depois que o usuário parou de selecionar.
 function evaluateSelection(){
+  if(pointerDown)return;
   const sel=window.getSelection();
-  if(!sel||sel.rangeCount===0||sel.isCollapsed){hideSelectionTool();return;}
-
+  if(!sel||sel.rangeCount===0||sel.isCollapsed)return;
   const range=sel.getRangeAt(0);
-  if(!range.toString().trim()){hideSelectionTool();return;}
+  if(!range.toString().trim()||!verses.contains(range.commonAncestorContainer))return;
+  const parts=computePendingSubRanges(range);
+  if(!parts)return;
 
-  // A seleção precisa tocar o texto bíblico (pode cruzar vários versículos).
-  const commonNode=range.commonAncestorContainer;
-  const commonEl=commonNode.nodeType===Node.ELEMENT_NODE?commonNode:commonNode.parentElement;
-  if(!commonEl||!verses.contains(commonEl)&&commonEl!==verses){hideSelectionTool();return;}
+  const numbers=[];
+  parts.forEach(({verseEl,subRange})=>{
+    const a=textOffset(verseEl,subRange.startContainer,subRange.startOffset);
+    const b=textOffset(verseEl,subRange.endContainer,subRange.endOffset);
+    paintVerse(verseEl,[...markedRanges(verseEl),[a,b]]);
+    numbers.push(Number(verseEl.dataset.verse));
+  });
+  storeCurrentMarks();
+  sel.removeAllRanges();
+  showShareBar(numbers);
+}
 
-  const subRanges=computePendingSubRanges(range);
-  if(!subRanges){hideSelectionTool();return;}
-
-  pendingSubRanges=subRanges;
-
-  const firstVerseNo=subRanges[0].verseEl.dataset.verse;
-  const lastVerseNo=subRanges[subRanges.length-1].verseEl.dataset.verse;
-  const combinedText=subRanges.map(r=>r.subRange.toString().trim()).join(" ");
-  const previewText=combinedText.length>60?combinedText.slice(0,60)+"…":combinedText;
-
-  if(subRanges.length===1){
-    const verseEl=subRanges[0].verseEl,text=subRanges[0].subRange.toString().trim();
-    const alreadyHighlighted=[...verseEl.querySelectorAll("mark.highlight")].some(m=>m.textContent.trim()===text);
-    selToggleBtn.textContent=alreadyHighlighted?"Remover destaque":"Destacar";
-    selPreview.textContent="\u201C"+previewText+"\u201D";
-  }else{
-    selToggleBtn.textContent="Destacar";
-    selPreview.textContent=`vv. ${firstVerseNo}–${lastVerseNo}: \u201C${previewText}\u201D`;
-  }
-
+function showShareBar(numbers){
+  shareVerses=numbers;
+  const first=numbers[0],last=numbers[numbers.length-1];
+  selPreview.textContent=`Grifado: ${selectedBook[1]} ${selectedChapter}:${first}${last>first?"–"+last:""}`;
   selectionTool.classList.add("show");
 }
 
-function applyPendingHighlight(){
-  if(!pendingSubRanges||!pendingSubRanges.length){hideSelectionTool();return;}
-
-  // Seleção de um único versículo: mantém o comportamento de alternar
-  // (destacar / remover destaque) quando o trecho já estava marcado.
-  if(pendingSubRanges.length===1){
-    const {verseEl,subRange}=pendingSubRanges[0];
-    const text=subRange.toString().trim();
-    try{
-      const marks=[...verseEl.querySelectorAll("mark.highlight")];
-      const existing=marks.find(mark=>mark.textContent.trim()===text);
-      if(existing){
-        existing.replaceWith(...existing.childNodes);
-      }else{
-        wrapRangeInMark(subRange);
-      }
-    }catch{}
-  }else{
-    // Seleção cruzando vários versículos: marca a parte correspondente
-    // em cada versículo, sempre pulando o número do versículo.
-    pendingSubRanges.forEach(({subRange})=>{
-      try{wrapRangeInMark(subRange);}catch{}
-    });
-  }
-
-  storeCurrentMarks();
-  window.getSelection()?.removeAllRanges();
-  hideSelectionTool();
-}
-
-function wrapRangeInMark(range){
-  const mark=document.createElement("mark");
-  mark.className="highlight";
-  const fragment=range.extractContents();
-  mark.appendChild(fragment);
-  range.insertNode(mark);
-}
-
-// Só reage depois de uma pausa: enquanto o dedo ainda está arrastando as
-// alças de seleção no celular, "selectionchange" dispara várias vezes.
-document.addEventListener("selectionchange",()=>{
+function scheduleSelection(){
   clearTimeout(selectionTimer);
-  selectionTimer=setTimeout(evaluateSelection,220);
-});
+  selectionTimer=setTimeout(evaluateSelection,900);
+}
+document.addEventListener("selectionchange",scheduleSelection);
+document.addEventListener("pointerdown",()=>{pointerDown=true;},true);
+["pointerup","pointercancel"].forEach(t=>document.addEventListener(t,()=>{pointerDown=false;scheduleSelection();},true));
 
-selToggleBtn.addEventListener("click",applyPendingHighlight);
-selCancelBtn.addEventListener("click",()=>{
-  window.getSelection()?.removeAllRanges();
-  hideSelectionTool();
-});
+$("selShareBtn").addEventListener("click",()=>{hideSelectionTool();openShare(shareVerses);});
+$("selCloseBtn").addEventListener("click",hideSelectionTool);
 
-// Fecha o botão flutuante se o usuário tocar fora do texto ou da própria
-// ferramenta (mas não interfere na seleção em si, para não brigar com o
-// menu nativo de copiar/buscar do navegador).
-document.addEventListener("mousedown",e=>{
-  if(!selectionTool.contains(e.target)&&!verses.contains(e.target))hideSelectionTool();
-});
-document.addEventListener("touchstart",e=>{
-  if(!selectionTool.contains(e.target)&&!verses.contains(e.target))hideSelectionTool();
-},{passive:true});
-window.addEventListener("scroll",()=>{
-  if(selectionTool.classList.contains("show"))hideSelectionTool();
-},{passive:true,capture:true});
-
+// Toque num trecho grifado remove o grifo.
 verses.addEventListener("click",e=>{
   const mark=e.target.closest("mark.highlight");
-  if(mark){
+  if(mark&&window.getSelection().isCollapsed){
     mark.replaceWith(...mark.childNodes);
+    verses.querySelectorAll(".verse").forEach(v=>v.normalize());
     storeCurrentMarks();
     hideSelectionTool();
   }
@@ -1015,9 +1000,124 @@ document.addEventListener("keydown",e=>{
     $("readerMenu").classList.remove("show");
     $("versionPicker").classList.remove("show");
     closeCompare();
+    closeShare();
     hideSelectionTool();
   }
 });
+
+/* ---------- Compartilhar versículo como imagem ---------- */
+
+const BACKGROUNDS=[["#0f4c81","#079fd0"],["#3b2667","#bc78ec"],["#134e4a","#2e9e5b"],["#8a2c0d","#f29f05"],["#7a1f4f","#e0607e"],["#111418","#3a4550"]];
+let shareData=null, shareBg=0, sharePhoto=null;
+
+function openShare(numbers){
+  const els=numbers.map(n=>verses.querySelector(`.verse[data-verse="${n}"]`)).filter(Boolean);
+  if(!els.length)return;
+  const first=numbers[0],last=numbers[numbers.length-1];
+  const url=new URL(location.pathname,location.origin);
+  url.search=new URLSearchParams({v:currentVersion,l:selectedBook[0],c:selectedChapter,n:first});
+  shareData={
+    text:els.map(el=>verseText(el).trim()).join(" "),
+    ref:`${selectedBook[1]} ${selectedChapter}:${first}${last>first?"–"+last:""} (${getVersion(currentVersion).short})`,
+    link:url.href,
+    appLink:(location.host+location.pathname).replace(/index\.html$/,"").replace(/\/$/,"")
+  };
+  $("shareStatus").textContent="";
+  $("shareSheet").classList.add("show");
+  renderBackgrounds();drawShare();
+}
+function closeShare(){$("shareSheet").classList.remove("show");}
+
+function renderBackgrounds(){
+  const box=$("shareBgs");
+  box.innerHTML=BACKGROUNDS.map(([a,b],i)=>`<button type="button" data-bg="${i}" aria-label="Fundo ${i+1}" class="${shareBg===i?"active":""}" style="background:linear-gradient(135deg,${a},${b})"></button>`).join("")+
+    (sharePhoto?`<button type="button" data-bg="photo" aria-label="Sua imagem" class="${shareBg==="photo"?"active":""}" style="background:url(${sharePhoto.src}) center/cover"></button>`:"")+
+    `<button type="button" class="add-img">+ Sua imagem</button>`;
+  box.querySelectorAll("[data-bg]").forEach(btn=>btn.addEventListener("click",()=>{
+    shareBg=btn.dataset.bg==="photo"?"photo":Number(btn.dataset.bg);renderBackgrounds();drawShare();
+  }));
+  box.querySelector(".add-img").addEventListener("click",()=>$("shareFile").click());
+}
+$("shareFile").addEventListener("change",e=>{
+  const file=e.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    const img=new Image();
+    img.onload=()=>{sharePhoto=img;shareBg="photo";renderBackgrounds();drawShare();};
+    img.onerror=()=>{$("shareStatus").textContent="Não foi possível abrir essa imagem.";};
+    img.src=reader.result;
+  };
+  reader.readAsDataURL(file);
+  e.target.value="";
+});
+
+function wrapLines(ctx,text,width){
+  const lines=[];let line="";
+  text.split(/\s+/).forEach(word=>{
+    const test=line?line+" "+word:word;
+    if(line&&ctx.measureText(test).width>width){lines.push(line);line=word;}else line=test;
+  });
+  if(line)lines.push(line);
+  return lines;
+}
+function drawShare(){
+  const canvas=$("shareCanvas"),ctx=canvas.getContext("2d"),W=canvas.width,H=canvas.height;
+  if(shareBg==="photo"&&sharePhoto){
+    const k=Math.max(W/sharePhoto.width,H/sharePhoto.height),w=sharePhoto.width*k,h=sharePhoto.height*k;
+    ctx.drawImage(sharePhoto,(W-w)/2,(H-h)/2,w,h);
+    ctx.fillStyle="rgba(0,0,0,.5)";ctx.fillRect(0,0,W,H);   // mantém o texto legível
+  }else{
+    const [a,b]=BACKGROUNDS[shareBg]||BACKGROUNDS[0],g=ctx.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,a);g.addColorStop(1,b);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  }
+  ctx.fillStyle="#fff";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.shadowColor="rgba(0,0,0,.45)";ctx.shadowBlur=10;
+  const serif='Georgia,"Times New Roman",serif';
+  let size=66,lines,lh;
+  do{
+    ctx.font=`${size}px ${serif}`;
+    lines=wrapLines(ctx,"“"+shareData.text+"”",900);lh=size*1.45;
+    if(lines.length*lh<=930)break;
+    size-=2;
+  }while(size>=28);
+  const fits=lines.length*lh<=930;
+  ["shareSend","shareDownload"].forEach(id=>{$(id).disabled=!fits;});
+  if(!fits){$("shareStatus").textContent="Trecho longo demais para uma imagem. Selecione menos versículos ou use “Copiar texto”.";lines=lines.slice(0,Math.floor(930/lh));}
+  const top=590-lines.length*lh/2;
+  lines.forEach((l,i)=>ctx.fillText(l,W/2,top+lh*(i+.5)));
+  ctx.font=`bold 42px Arial,sans-serif`;ctx.fillText(shareData.ref,W/2,1150);
+  ctx.font=`bold 30px Arial,sans-serif`;ctx.fillText("Bíblia Sagrada",W/2,1240);
+  let f=28;do{ctx.font=`${f}px Arial,sans-serif`;f--;}while(ctx.measureText(shareData.appLink).width>980&&f>16);
+  ctx.fillText(shareData.appLink,W/2,1285);
+  ctx.shadowBlur=0;
+}
+const shareMessage=()=>`“${shareData.text}”\n${shareData.ref}\n\nLeia no app: ${shareData.link}`;
+const imageBlob=()=>new Promise((ok,no)=>$("shareCanvas").toBlob(b=>b?ok(b):no(),"image/png"));
+function downloadBlob(blob){
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="versiculo.png";
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+$("shareSend").addEventListener("click",async()=>{
+  try{
+    const blob=await imageBlob(),file=new File([blob],"versiculo.png",{type:"image/png"});
+    if(navigator.canShare?.({files:[file]})){
+      await navigator.share({files:[file],text:shareMessage()});
+    }else{
+      downloadBlob(blob);
+      $("shareStatus").textContent="Este navegador não compartilha imagens: ela foi baixada. Use “Copiar texto” para enviar o link junto.";
+    }
+  }catch(e){
+    if(e?.name!=="AbortError")$("shareStatus").textContent="Não foi possível compartilhar. Tente “Baixar”.";
+  }
+});
+$("shareDownload").addEventListener("click",async()=>{try{downloadBlob(await imageBlob());}catch{$("shareStatus").textContent="Não foi possível gerar a imagem.";}});
+$("shareCopy").addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText(shareMessage());$("shareStatus").textContent="Texto e link copiados.";}
+  catch{$("shareStatus").textContent="Não foi possível copiar neste navegador.";}
+});
+$("shareClose").addEventListener("click",closeShare);
+$("shareSheet").addEventListener("click",e=>{if(e.target.id==="shareSheet")closeShare()});
 
 /* ---------- Capítulo lido ---------- */
 
@@ -1094,6 +1194,15 @@ checkStorageAvailable();
 updateVersionButton();
 renderBooks();
 renderProgress();
+
+(function openFromLink(){
+  const p=new URLSearchParams(location.search);
+  const book=BOOKS.find(b=>b[0]===p.get("l")),chapter=Number(p.get("c")),verse=Number(p.get("n"));
+  if(!book||!Number.isInteger(chapter)||chapter<1||chapter>book[2])return;
+  if(VERSIONS.some(v=>v.id===p.get("v"))){currentVersion=p.get("v");updateVersionButton();}
+  openSearchResult(book[1],chapter,verse||1);
+  history.replaceState(null,"",location.pathname);
+})();
 </script>
 
 <script>
